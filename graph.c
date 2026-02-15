@@ -1,216 +1,142 @@
-/*
- * graph.c
- * Graph data structure implementation
- */
-
 #include "dhaka_routing.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <float.h>
+#include <ctype.h>
 
-// Initialize graph
+// ==================== GRAPH INITIALIZATION ====================
+
 void init_graph(Graph* graph) {
     graph->num_nodes = 0;
     graph->num_edges = 0;
-
-    for (int i = 0; i < MAX_NODES; i++) {
-        graph->adj_list[i] = NULL;
-    }
-}
-// Find or add node to graph
-#define NODE_EPSILON 0.00001
-
-int find_or_add_node(Graph* graph, double lat, double lon, const char* name)
-{
-    // Check existing nodes
-    for (int i = 0; i < graph->num_nodes; i++)
-    {
-        if (fabs(graph->nodes[i].lat - lat) < NODE_EPSILON &&
-            fabs(graph->nodes[i].lon - lon) < NODE_EPSILON)
-        {
-            return i;
-        }
-    }
-
-    // Check capacity
-    if (graph->num_nodes >= MAX_NODES)
-    {
-        fprintf(stderr,
-        "Error: Maximum number of nodes exceeded (%d)\n",
-        MAX_NODES);
-        return -1;
-    }
-
-    // Add new node
-    int id = graph->num_nodes;
-
-    graph->nodes[id].lat = lat;
-    graph->nodes[id].lon = lon;
-    graph->nodes[id].id  = id;
-
-    if (name && name[0] != '\0')
-    {
-        strncpy(graph->nodes[id].name, name, MAX_NAME_LENGTH - 1);
-        graph->nodes[id].name[MAX_NAME_LENGTH - 1] = '\0';
-    }
-    else
-    {
-        snprintf(graph->nodes[id].name,
-                 MAX_NAME_LENGTH,
-                 "Node_%d", id);
-    }
-
-    graph->num_nodes++;
-
-    return id;
+    for (int i = 0; i < MAX_NODES; i++) graph->adj_list[i] = NULL;
+    for (int i = 0; i < HASH_SIZE; i++) graph->hash_table[i] = NULL;
 }
 
-// Add edge to graph (bidirectional)
-void add_edge(Graph* graph, int from_id, int to_id, double distance,
-              TransportType type, double cost, double speed) {
-    
-    if (from_id < 0 || from_id >= graph->num_nodes ||
-        to_id < 0 || to_id >= graph->num_nodes) {
-        fprintf(stderr, "Error: Invalid node IDs in add_edge\n");
-        return;
-    }
-
-    // determine cost per km and speed based on transport type
-    double cost_per_km;
-
-    switch(type)
-    {
-        case TRANSPORT_CAR:
-            cost_per_km = 20;
-            speed = 30;
-            break;
-
-        case TRANSPORT_METRO:
-            cost_per_km = 5;
-            speed = 30;
-            break;
-
-        case TRANSPORT_BIKOLPO_BUS:
-            cost_per_km = 7;
-            speed = 30;
-            break;
-
-        case TRANSPORT_UTTARA_BUS:
-            cost_per_km = 10;
-            speed = 30;
-            break;
-
-        default:
-            fprintf(stderr, "Warning: Unknown transport type\n");
-            cost_per_km = 0;
-            speed = 1;
-            break;
-    }
-
-    // compute cost from distance
-    cost = distance * cost_per_km;
-
-    // Add forward edge
-    Edge* edge = (Edge*)malloc(sizeof(Edge));
-    if (edge == NULL) {
-        fprintf(stderr, "Error: Memory allocation failed for edge\n");
-        return;
-    }
-    
-    edge->from_id = from_id;
-    edge->to_id = to_id;
-    edge->distance = distance;
-    edge->cost = cost;
-    edge->speed = speed;
-    edge->transport_type = type;
-    edge->next = graph->adj_list[from_id];
-    graph->adj_list[from_id] = edge;
-    
-    // Add reverse edge
-    Edge* reverse = (Edge*)malloc(sizeof(Edge));
-    if (reverse == NULL) {
-        fprintf(stderr, "Error: Memory allocation failed for reverse edge\n");
-        return;
-    }
-    
-    reverse->from_id = to_id;
-    reverse->to_id = from_id;
-    reverse->distance = distance;
-    reverse->cost = cost;
-    reverse->speed = speed;
-    reverse->transport_type = type;
-    reverse->next = graph->adj_list[to_id];
-    graph->adj_list[to_id] = reverse;
-    
-    graph->num_edges += 2;
-}
-
-// Update edge speeds for a specific transport type
-void update_edge_speeds(Graph* graph, TransportType type, double new_speed) {
-    for (int i = 0; i < graph->num_nodes; i++) {
-        Edge* edge = graph->adj_list[i];
-        while (edge != NULL) {
-            if (edge->transport_type == type) {
-                edge->speed = new_speed;
-            }
-            edge = edge->next;
-        }
-    }
-}
-
-// Find nearest node to a location
-int find_nearest_node(Graph* graph, Location* target, double* min_dist) {
-    if (graph->num_nodes == 0) {
-        *min_dist = DBL_MAX;
-        return -1;
-    }
-    
-    int nearest_id = 0;
-    *min_dist = haversine_distance(target, &graph->nodes[0]);
-    
-    for (int i = 1; i < graph->num_nodes; i++) {
-        double dist = haversine_distance(target, &graph->nodes[i]);
-        if (dist < *min_dist) {
-            *min_dist = dist;
-            nearest_id = i;
-        }
-    }
-    
-    return nearest_id;
-}
-
-// Free graph memory
 void free_graph(Graph* graph) {
     for (int i = 0; i < graph->num_nodes; i++) {
-        Edge* edge = graph->adj_list[i];
-        while (edge != NULL) {
-            Edge* next = edge->next;
-            free(edge);
-            edge = next;
-        }
+        Edge* e = graph->adj_list[i];
+        while (e) { Edge* tmp = e; e = e->next; free(tmp); }
         graph->adj_list[i] = NULL;
+    }
+    for (int i = 0; i < HASH_SIZE; i++) {
+        HashNode* hn = graph->hash_table[i];
+        while (hn) { HashNode* tmp = hn; hn = hn->next; free(tmp); }
+        graph->hash_table[i] = NULL;
     }
     graph->num_nodes = 0;
     graph->num_edges = 0;
 }
 
-// Print graph statistics
-void print_graph_stats(Graph* graph) {
-    printf("\nGraph Statistics:\n");
-    printf("  Nodes: %d\n", graph->num_nodes);
-    printf("  Edges: %d\n", graph->num_edges);
-    
-    // Count edges by type
-    int car_edges = 0, metro_edges = 0, bus_edges = 0;
-    for (int i = 0; i < graph->num_nodes; i++) {
-        Edge* edge = graph->adj_list[i];
-        while (edge != NULL) {
-            if (edge->transport_type == TRANSPORT_CAR) car_edges++;
-            else if (edge->transport_type == TRANSPORT_METRO) metro_edges++;
-            else if (edge->transport_type == TRANSPORT_BIKOLPO_BUS || 
-                     edge->transport_type == TRANSPORT_UTTARA_BUS) bus_edges++;
-            edge = edge->next;
-        }
+// ==================== HASH FUNCTIONS ====================
+
+static unsigned int hash_latlon(double lat, double lon) {
+    unsigned long a = (unsigned long)(lat * 1e6);
+    unsigned long b = (unsigned long)(lon * 1e6);
+    return (a * 73856093UL ^ b * 19349663UL) % HASH_SIZE;
+}
+
+// ==================== NODE MANAGEMENT ====================
+
+int find_or_add_node(Graph* graph, const char* name, double lat, double lon) {
+    unsigned int h = hash_latlon(lat, lon);
+    HashNode* hn = graph->hash_table[h];
+    while (hn) {
+        if (strcmp(hn->name, name) == 0) return hn->node_id;
+        hn = hn->next;
     }
-    
-    printf("  Car roads: %d\n", car_edges);
-    printf("  Metro links: %d\n", metro_edges);
-    printf("  Bus routes: %d\n", bus_edges);
+
+    if (graph->num_nodes >= MAX_NODES) {
+        fprintf(stderr, "Error: Max nodes exceeded\n");
+        return -1;
+    }
+
+    int id = graph->num_nodes;
+    strncpy(graph->nodes[id].name, name, MAX_NAME_LENGTH-1);
+    graph->nodes[id].name[MAX_NAME_LENGTH-1] = '\0';
+    graph->nodes[id].lat = lat;
+    graph->nodes[id].lon = lon;
+
+    HashNode* new_hn = malloc(sizeof(HashNode));
+    if (!new_hn) fprintf(stderr, "Warning: malloc failed for hash node\n");
+    else {
+        strncpy(new_hn->name, name, MAX_NAME_LENGTH-1);
+        new_hn->name[MAX_NAME_LENGTH-1] = '\0';
+        new_hn->lat = lat;
+        new_hn->lon = lon;
+        new_hn->node_id = id;
+        new_hn->next = graph->hash_table[h];
+        graph->hash_table[h] = new_hn;
+    }
+
+    graph->num_nodes++;
+    return id;
+}
+
+// Public function to find node by name
+int find_node_by_name(Graph* graph, const char* name) {
+    for (int i = 0; i < graph->num_nodes; i++)
+        if (strcmp(graph->nodes[i].name, name) == 0) return i;
+    return -1;
+}
+
+// ==================== EDGE MANAGEMENT ====================
+
+void add_edge(Graph* graph, int from_id, int to_id, double distance, TransportType type, double cost, double speed) {
+    if (from_id < 0 || to_id < 0) return;
+
+    Edge* e1 = malloc(sizeof(Edge));
+    Edge* e2 = malloc(sizeof(Edge));
+    if (!e1 || !e2) { fprintf(stderr, "Error: malloc failed for edge\n"); return; }
+
+    e1->from_id = from_id; e1->to_id = to_id;
+    e1->distance = distance; e1->cost = cost;
+    e1->speed = speed; e1->transport_type = type;
+    e1->next = graph->adj_list[from_id]; graph->adj_list[from_id] = e1;
+
+    e2->from_id = to_id; e2->to_id = from_id;
+    e2->distance = distance; e2->cost = cost;
+    e2->speed = speed; e2->transport_type = type;
+    e2->next = graph->adj_list[to_id]; graph->adj_list[to_id] = e2;
+
+    graph->num_edges += 2;
+}
+
+// Optional convenience: add edge by names
+void add_edge_by_name(Graph* graph, const char* from_name, const char* to_name, double distance, TransportType type, double cost, double speed) {
+    int from_id = find_node_by_name(graph, from_name);
+    int to_id = find_node_by_name(graph, to_name);
+    if (from_id == -1 || to_id == -1) { fprintf(stderr, "Error: Node not found\n"); return; }
+    add_edge(graph, from_id, to_id, distance, type, cost, speed);
+}
+
+// ==================== UPDATE EDGE SPEEDS ====================
+
+void update_edge_speeds(Graph* graph, TransportType type, double new_speed) {
+    for (int i = 0; i < graph->num_nodes; i++) {
+        Edge* e = graph->adj_list[i];
+        while (e) { if (e->transport_type == type) e->speed = new_speed; e = e->next; }
+    }
+}
+
+// ==================== DISTANCE HELPERS ====================
+
+double haversine_distance(Location* a, Location* b) {
+    double lat1 = a->lat * PI/180.0, lon1 = a->lon*PI/180.0;
+    double lat2 = b->lat * PI/180.0, lon2 = b->lon*PI/180.0;
+    double dlat = lat2 - lat1, dlon = lon2 - lon1;
+    double tmp = sin(dlat/2)*sin(dlat/2) + cos(lat1)*cos(lat2)*sin(dlon/2)*sin(dlon/2);
+    return 2*EARTH_RADIUS*atan2(sqrt(tmp), sqrt(1-tmp));
+}
+
+int find_nearest_node(Graph* graph, Location* target, double* min_dist) {
+    if (graph->num_nodes==0) { *min_dist=DBL_MAX; return -1; }
+    int nearest=0; *min_dist = haversine_distance(target, &graph->nodes[0]);
+    for (int i=1;i<graph->num_nodes;i++){
+        double d = haversine_distance(target, &graph->nodes[i]);
+        if (d < *min_dist) { *min_dist = d; nearest = i; }
+    }
+    return nearest;
 }

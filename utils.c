@@ -10,23 +10,6 @@ double deg_to_rad(double deg) {
     return deg * PI / 180.0;
 }
 
-// Calculate haversine distance between two locations (in km)
-double haversine_distance(Location* loc1, Location* loc2) {
-    double lat1 = deg_to_rad(loc1->lat);
-    double lon1 = deg_to_rad(loc1->lon);
-    double lat2 = deg_to_rad(loc2->lat);
-    double lon2 = deg_to_rad(loc2->lon);
-    
-    double dlat = lat2 - lat1;
-    double dlon = lon2 - lon1;
-    
-    double a = sin(dlat/2) * sin(dlat/2) + 
-               cos(lat1) * cos(lat2) * sin(dlon/2) * sin(dlon/2);
-    double c = 2 * atan2(sqrt(a), sqrt(1-a));
-    
-    return EARTH_RADIUS * c;
-}
-
 // Check if two locations are equal (within small threshold)
 int location_equal(Location* loc1, Location* loc2) {
     double lat_diff = fabs(loc1->lat - loc2->lat);
